@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHIFT — the alphabet-bending word game</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- ======================= HOW TO PLAY ======================= -->
+  <section id="screen-howto" class="screen active">
+    <h1 class="logo">SHIFT</h1>
+    <p class="tagline">The alphabet-bending word game</p>
+
+    <div class="example" aria-label="worked example">
+      <div class="word-row">
+        <span class="wlabel">TARGET</span>
+        <span class="tiles small" id="ex-target"></span>
+      </div>
+      <div class="example-shift">
+        <span class="shift-badge">+7</span>
+        <span class="shift-note">slide the alphabet track by 7 &rarr; every letter moves 7 places</span>
+      </div>
+      <div class="word-row">
+        <span class="wlabel">BECOMES</span>
+        <span class="tiles small gold" id="ex-result"></span>
+        <span class="lock-note">&#10003; a real word &mdash; LOCK it!</span>
+      </div>
+    </div>
+
+    <ol class="rules">
+      <li><b>Drag the alphabet track</b> (or use &larr; &rarr;) &mdash; the TARGET word morphs live, letter by letter.</li>
+      <li>Find a shift that turns it into a <b>different real word</b>. It glows gold when you hit one.</li>
+      <li>Press <b>ENTER</b> or hit <b>LOCK</b> to bank it: points = word length &times; 10 &times; your streak.</li>
+      <li>Lock a wrong word and your <b>streak resets</b>. Some targets hide <b>two</b> shifts &mdash; milk them both!</li>
+      <li><b>SKIP</b> (S key or the SKIP button) trades the target away when you are stuck.</li>
+      <li>You have <b>90 seconds</b>. How many words can you bend?</li>
+    </ol>
+
+    <button id="btn-play" class="big-btn">PLAY &mdash; 90 SECONDS</button>
+    <p class="controls-line">Mouse: drag the track &nbsp;&middot;&nbsp; Keys: &larr; &rarr; slide &middot; ENTER lock &middot; S skip</p>
+  </section>
+
+  <!-- ======================= PLAY ======================= -->
+  <section id="screen-play" class="screen">
+    <header class="hud">
+      <div class="hud-box"><span class="hud-label">SCORE</span><span id="hud-score" class="hud-value">0</span></div>
+      <div class="hud-box streak"><span class="hud-label">STREAK</span><span id="hud-streak" class="hud-value">&times;1</span></div>
+      <div class="hud-box time"><span class="hud-label">TIME</span><span id="hud-time" class="hud-value">90</span></div>
+    </header>
+    <div id="timebar"><div id="timebar-fill"></div></div>
+
+    <div class="zone">
+      <div class="zone-label">TARGET <span id="target-progress" class="progress"></span></div>
+      <div id="target-tiles" class="tiles big"></div>
+      <div id="found-chips" class="chips"></div>
+    </div>
+
+    <div class="zone">
+      <div class="zone-label">SHIFTED</div>
+      <div id="morph-tiles" class="tiles big"></div>
+      <div id="morph-status" class="status">Slide the track&hellip;</div>
+    </div>
+
+    <div class="zone track-zone">
+      <div id="track-viewport">
+        <div id="track-strip"></div>
+        <div id="track-needle"></div>
+      </div>
+      <div class="track-side">
+        <span id="offset-badge" class="shift-badge">+0</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btn-left" class="ctl-btn" title="Shift one back">&larr;</button>
+      <button id="btn-lock" class="big-btn lock">LOCK&nbsp;&#9166;</button>
+      <button id="btn-right" class="ctl-btn" title="Shift one forward">&rarr;</button>
+      <button id="btn-skip" class="ctl-btn wide">SKIP&nbsp;&rarr;</button>
+    </div>
+    <div id="popup-layer"></div>
+  </section>
+
+  <!-- ======================= RESULTS ======================= -->
+  <section id="screen-end" class="screen">
+    <h2 class="end-title">TIME UP!</h2>
+    <div class="final-score"><span class="hud-label">FINAL SCORE</span><span id="final-score">0</span></div>
+    <div class="stats">
+      <div class="stat"><span class="stat-value" id="stat-words">0</span><span class="stat-label">words locked</span></div>
+      <div class="stat"><span class="stat-value" id="stat-streak">0</span><span class="stat-label">best streak</span></div>
+      <div class="stat"><span class="stat-value" id="stat-best">&mdash;</span><span class="stat-label">best bend</span></div>
+    </div>
+    <div id="locked-list" class="locked-list"></div>
+    <button id="btn-again" class="big-btn">PLAY AGAIN</button>
+  </section>
+
+</div>
+<script src="words.js"></script>
+<script src="ring.js"></script>
+<script src="target.js"></script>
+<script src="feedback.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
