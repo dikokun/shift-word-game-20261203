@@ -1,25 +1,32 @@
 /* main.js — SHIFT's state machine: screens, the 90-second clock, the
-   deck of targets (easy bends first, long words last), scoring with the
-   streak multiplier, and the results screen. Also fills the how-to
-   example and the deterministic demo states the screenshots use. */
+   deck, and the CHAIN — the word you bend into becomes the next target,
+   consecutive clean bends raise the multiplier, a wrong lock or a dead
+   end closes the chain (a chain of 3+ bends pays a closing bonus). */
 (() => {
   const ROUND_SECONDS = 90;
   const MAX_MULT = 5;
+  const CHAIN_BONUS_PER_BEND = 25;
+  const HINT_COST = 20;
 
   let screen = 'howto';
   let score = 0;
-  let streak = 1;                  // multiplier the NEXT lock pays at
-  let bestStreak = 1;
+  let chainBends = 0;              // clean bends in the current chain
+  let chainWords = [];             // the chain's words, target first
+  let longestChain = 0;
   let lockedCount = 0;
   let bestBend = null;             // { label, points }
   let lockedPairs = [];
   let usedWords = new Set();
+  let currentEntry = null;
+  let hintUsed = false;
   let endsAt = 0;
   let timerId = 0;
   let lastTickSecond = -1;
   let playing = false;
 
   const $ = (id) => document.getElementById(id);
+  const byWord = (w) => TARGETS.find((t) => t.w === w);
+  const multiplier = () => Math.min(chainBends + 1, MAX_MULT);
 
   function show(name) {
     screen = name;
@@ -37,14 +44,9 @@
 
   function pickTarget(elapsed) {
     const phase = elapsed < 25 ? 'easy' : elapsed < 60 ? 'medium' : 'hard';
-    const order = [phase, 'easy', 'medium', 'hard'];
-    for (const b of order) {
+    for (const b of [phase, 'easy', 'medium', 'hard']) {
       const pool = TARGETS.filter((t) => bucketOf(t) === b && !usedWords.has(t.w));
-      if (pool.length) {
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        usedWords.add(pick.w);
-        return pick;
-      }
+      if (pool.length) return pool[Math.floor(Math.random() * pool.length)];
     }
     usedWords.clear();             // every word seen: reshuffle the deck
     return pickTarget(elapsed);
@@ -53,7 +55,29 @@
   /* ---------------- HUD ---------------- */
   function renderHud() {
     $('hud-score').textContent = score.toLocaleString('en-US');
-    $('hud-streak').textContent = `×${Math.min(streak, MAX_MULT)}`;
+    $('hud-streak').textContent = multiplier();
+  }
+
+  function renderRibbon() {
+    const el = $('chain-ribbon');
+    el.innerHTML = '';
+    if (!chainWords.length) return;
+    const tag = document.createElement('span');
+    tag.className = 'clue-tag';
+    tag.textContent = 'CHAIN';
+    el.appendChild(tag);
+    chainWords.forEach((w, i) => {
+      if (i > 0) {
+        const arrow = document.createElement('span');
+        arrow.className = 'chain-arrow';
+        arrow.textContent = '→';
+        el.appendChild(arrow);
+      }
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (i === chainWords.length - 1 ? ' now' : '');
+      chip.textContent = w;
+      el.appendChild(chip);
+    });
   }
 
   function renderTime(left) {
@@ -65,16 +89,37 @@
   }
 
   /* ---------------- game flow ---------------- */
-  function nextTarget() {
-    const elapsed = ROUND_SECONDS - Math.max(0, (endsAt - performance.now()) / 1000);
-    Target.setTarget(pickTarget(playing ? elapsed : 0));
+  function deal(entry) {
+    currentEntry = entry;
+    usedWords.add(entry.w);
+    if (!chainWords.length) chainWords = [entry.w];
+    hintUsed = false;
+    Target.setTarget(entry);
     Ring.reset();
+    renderRibbon();
+  }
+
+  function dealFromDeck() {
+    const elapsed = ROUND_SECONDS - Math.max(0, (endsAt - performance.now()) / 1000);
+    deal(pickTarget(playing ? elapsed : 0));
+  }
+
+  function closeChain() {
+    if (chainBends >= 3) {
+      const bonus = chainBends * CHAIN_BONUS_PER_BEND;
+      score += bonus;
+      Feedback.popup(`CHAIN BONUS +${bonus}`);
+      renderHud();
+    }
+    chainBends = 0;
+    chainWords = [];
   }
 
   function startGame() {
     score = 0;
-    streak = 1;
-    bestStreak = 1;
+    chainBends = 0;
+    chainWords = [];
+    longestChain = 0;
     lockedCount = 0;
     bestBend = null;
     lockedPairs = [];
@@ -84,7 +129,7 @@
     show('play');
     endsAt = performance.now() + ROUND_SECONDS * 1000;
     renderTime(ROUND_SECONDS);
-    nextTarget();
+    dealFromDeck();
     clearInterval(timerId);
     lastTickSecond = -1;
     timerId = setInterval(tick, 100);
@@ -107,7 +152,7 @@
     Feedback.endSound();
     $('final-score').textContent = score.toLocaleString('en-US');
     $('stat-words').textContent = lockedCount;
-    $('stat-streak').textContent = `×${Math.min(bestStreak, MAX_MULT)}`;
+    $('stat-chain').textContent = longestChain;
     $('stat-best').textContent = bestBend ? bestBend.label : '—';
     const list = $('locked-list');
     list.innerHTML = '';
@@ -125,34 +170,56 @@
     if (!playing) return;
     const k = Ring.getOffset();
     const view = Target.renderMorph(k);
-    if (view.isNew) {
-      const mult = Math.min(streak, MAX_MULT);
-      const points = Target.word.length * 10 * mult;
+    if (view.solution) {
+      const sol = view.solution;
+      const points = sol.word.length * 10 * multiplier();
       score += points;
       lockedCount++;
-      streak++;
-      bestStreak = Math.max(bestStreak, streak);
-      const label = `${Target.word} → ${view.solved}`;
+      chainBends++;
+      longestChain = Math.max(longestChain, chainBends);
+      chainWords.push(sol.word);
+      const label = `${Target.word} → ${sol.word}`;
       lockedPairs.push(`${label} (+${k})`);
       if (!bestBend || points > bestBend.points) bestBend = { label, points };
       Feedback.lockSound();
       Feedback.popup(`+${points}`);
+      Target.flashGold();
       renderHud();
-      if (Target.bank(k)) setTimeout(() => { if (playing) nextTarget(); }, 520);
-    } else if (view.solved !== undefined) {
-      // Already banked this shift: renderMorph's status line says so.
+      renderRibbon();
+      setTimeout(() => {
+        if (!playing) return;
+        const next = byWord(sol.word);
+        if (next && !usedWords.has(next.w)) {
+          deal(next);              // the chain grows onto the made word
+        } else {
+          closeChain();            // dead end: bank the bonus, fresh word
+          dealFromDeck();
+        }
+      }, 540);
     } else {
-      streak = 1;
+      chainBends = 0;
+      chainWords = [Target.word]; // the chain restarts from this target
       renderHud();
+      renderRibbon();
       Target.shakeMorph();
       Feedback.wrongSound();
-      Feedback.popup('NOT A WORD', true);
+      Feedback.popup('CHAIN BROKEN', true);
     }
   }
 
   function skip() {
     if (!playing) return;
-    nextTarget();
+    closeChain();
+    dealFromDeck();
+  }
+
+  function hint() {
+    if (!playing || hintUsed) return;
+    hintUsed = true;
+    score = Math.max(0, score - HINT_COST);
+    renderHud();
+    const first = [...Target.solutions.values()][0];
+    Target.showHint(`Psst — one answer starts with ${first.word[0]} and runs ${first.word.length} letters. (−${HINT_COST})`);
   }
 
   /* ---------------- how-to example ---------------- */
@@ -166,8 +233,8 @@
         el.appendChild(d);
       }
     };
-    mk('ex-target', 'CHEER', false);
-    mk('ex-result', 'JOLLY', true);
+    mk('ex-target', 'COLD', false);
+    mk('ex-result', 'FROG', true);
   }
 
   /* ---------------- demo states for the maker's screenshots ----------------
@@ -177,33 +244,36 @@
     const shot = new URLSearchParams(location.search).get('shot');
     if (!shot) return;
     document.body.dataset.shot = shot;
-    const entry = (w) => TARGETS.find((t) => t.w === w);
     if (shot === 'early') {
       playing = true;
       show('play');
       renderHud();
       renderTime(84);
-      Target.setTarget(entry('COLD'));
+      deal(byWord('COLD'));
       Ring.jumpTo(3);
     } else if (shot === 'late') {
       playing = true;
-      score = 1240;
-      streak = 5;
+      score = 860;
+      chainBends = 2;
+      chainWords = ['APE', 'LAP', 'PET'];
+      usedWords = new Set(chainWords);
       renderHud();
       show('play');
       renderTime(9);
-      Target.setTarget(entry('BUNNY'));
-      Ring.jumpTo(17);
-      Feedback.popup('+250');
+      currentEntry = byWord('PET');
+      Target.setTarget(currentEntry);
+      renderRibbon();
+      Ring.jumpTo(11);
+      Feedback.popup('+60');
     } else if (shot === 'end') {
-      score = 1490;
-      lockedCount = 9;
-      bestStreak = 6;
-      bestBend = { label: 'PECAN → TIGER', points: 250 };
+      score = 485;
+      lockedCount = 8;
+      longestChain = 3;
+      bestBend = { label: 'BUNNY → SLEEP', points: 50 };
       lockedPairs = [
-        'ADD → BEE (+1)', 'COLD → FROG (+3)', 'BAR → ONE (+13)',
-        'APE → LAP (+11)', 'FUR → SHE (+13)', 'LAWN → PEAR (+4)',
-        'OPEN → STIR (+4)', 'PECAN → TIGER (+4)', 'MEET → WOOD (+10)',
+        'APE → LAP (+11)', 'LAP → PET (+4)', 'PET → APE (+11)',
+        'GOD → OWL (+8)', 'OWL → WET (+8)', 'COLD → FROG (+3)',
+        'BUNNY → SLEEP (+17)', 'PECAN → TIGER (+4)',
       ];
       endGame();
     }
@@ -220,6 +290,7 @@
     $('btn-again').addEventListener('click', () => { Feedback.armAudio(); startGame(); });
     $('btn-lock').addEventListener('click', lock);
     $('btn-skip').addEventListener('click', skip);
+    $('btn-hint').addEventListener('click', hint);
     $('btn-left').addEventListener('click', () => Ring.nudge(-1));
     $('btn-right').addEventListener('click', () => Ring.nudge(1));
     window.addEventListener('pointerdown', () => Feedback.armAudio(), { once: true });
@@ -233,6 +304,7 @@
       else if (e.code === 'ArrowRight') { e.preventDefault(); Ring.nudge(1); }
       else if (e.code === 'Enter') { e.preventDefault(); lock(); }
       else if (e.code === 'KeyS') { skip(); }
+      else if (e.code === 'KeyH') { hint(); }
     });
     demoState();
   }

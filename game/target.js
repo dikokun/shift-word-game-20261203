@@ -1,17 +1,16 @@
-/* target.js — the word on the table: renders the TARGET tiles and the
-   live SHIFTED morph, knows which shifts solve this target, and keeps the
-   chips of the shifts already banked. Pure view + word maths; the score
-   and the clock live in main.js. */
+/* target.js — the word on the table: renders the TARGET tiles, the
+   crossword-style CLUE(S) the player hunts by, and the live SHIFTED
+   morph. Deliberately reveals NOTHING about whether the morph is right:
+   the player's own word knowledge is the detector, and the game only
+   confirms after the player commits with LOCK. */
 const Target = (() => {
   let word = '';
-  let solutions = new Map();       // offset -> resulting word
-  let found = new Set();           // offsets already locked
+  let solutions = new Map();       // offset -> { word, clue }
 
   const targetEl = () => document.getElementById('target-tiles');
   const morphEl = () => document.getElementById('morph-tiles');
   const statusEl = () => document.getElementById('morph-status');
-  const chipsEl = () => document.getElementById('found-chips');
-  const progressEl = () => document.getElementById('target-progress');
+  const clueEl = () => document.getElementById('clue-box');
 
   function shiftWord(w, k) {
     let out = '';
@@ -21,11 +20,11 @@ const Target = (() => {
     return out;
   }
 
-  function tiles(el, text, gold) {
+  function tiles(el, text) {
     el.innerHTML = '';
     for (const ch of text) {
       const d = document.createElement('div');
-      d.className = 'tile' + (gold ? ' gold' : '');
+      d.className = 'tile';
       d.textContent = ch;
       el.appendChild(d);
     }
@@ -33,53 +32,46 @@ const Target = (() => {
 
   function setTarget(entry) {
     word = entry.w;
-    solutions = new Map(entry.s.map(([k, w]) => [k, w]));
-    found = new Set();
-    tiles(targetEl(), word, false);
-    chipsEl().innerHTML = '';
-    updateProgress();
+    solutions = new Map(entry.s.map(([k, w, clue]) => [k, { word: w, clue }]));
+    tiles(targetEl(), word);
+    clueEl().innerHTML = '';
+    const list = [...solutions.values()];
+    list.forEach((sol, i) => {
+      const row = document.createElement('div');
+      row.className = 'clue-line';
+      const tag = document.createElement('span');
+      tag.className = 'clue-tag';
+      tag.textContent = list.length > 1 ? `CLUE ${i + 1}` : 'CLUE';
+      const text = document.createElement('span');
+      text.textContent = sol.clue;
+      row.append(tag, text);
+      clueEl().appendChild(row);
+    });
+    const hint = document.createElement('div');
+    hint.className = 'hint-line';
+    hint.id = 'hint-line';
+    clueEl().appendChild(hint);
     renderMorph(0);
   }
 
-  function updateProgress() {
-    const total = solutions.size;
-    progressEl().textContent = total > 1
-      ? `— ${found.size} OF ${total} SHIFTS FOUND`
-      : '— 1 SHIFT HIDES HERE';
-  }
-
-  // Repaint the morph for an offset; returns what the player is looking at.
+  // Repaint the morph for an offset. Neutral by design: no gold, no
+  // verdict — the status only asks the question the player must answer.
   function renderMorph(k) {
     const morphed = shiftWord(word, k);
-    const solved = solutions.get(k);
-    const isNew = solved !== undefined && !found.has(k);
-    tiles(morphEl(), morphed, isNew);
+    tiles(morphEl(), morphed);
     const status = statusEl();
     status.className = 'status';
-    if (k === 0) {
-      status.textContent = 'Slide the track…';
-    } else if (isNew) {
-      status.textContent = `${solved} — a real word! LOCK it!`;
-      status.classList.add('gold');
-    } else if (solved !== undefined) {
-      status.textContent = `${solved} — already banked. Find the other shift!`;
-    } else {
-      status.textContent = `${morphed} — not a word. Keep sliding…`;
-    }
-    return { morphed, solved, isNew };
+    status.textContent = k === 0
+      ? 'Slide the track…'
+      : `${morphed} — the clue's word? LOCK it and find out.`;
+    return { morphed, solution: solutions.get(k) || null };
   }
 
-  // Bank the current offset: chip it, pop the tiles, report completion.
-  function bank(k) {
-    found.add(k);
-    const solved = solutions.get(k);
-    const chip = document.createElement('span');
-    chip.className = 'chip';
-    chip.textContent = `${word} → ${solved} (+${k})`;
-    chipsEl().appendChild(chip);
-    for (const t of morphEl().children) t.classList.add('pop');
-    updateProgress();
-    return found.size >= solutions.size;
+  // The judgement, shown only AFTER a lock: gold pop for a right bend.
+  function flashGold() {
+    for (const t of morphEl().children) {
+      t.classList.add('gold', 'pop');
+    }
   }
 
   function shakeMorph() {
@@ -89,16 +81,22 @@ const Target = (() => {
     el.classList.add('shake');
     const status = statusEl();
     status.className = 'status bad';
-    status.textContent = 'Not a word — streak reset!';
+    status.textContent = 'Not the clue\u2019s word — chain broken!';
+  }
+
+  function showHint(text) {
+    const el = document.getElementById('hint-line');
+    if (el) el.textContent = text;
   }
 
   return {
     setTarget,
     renderMorph,
-    bank,
+    flashGold,
     shakeMorph,
+    showHint,
     shiftWord,
     get word() { return word; },
-    get solutionCount() { return solutions.size; },
+    get solutions() { return solutions; },
   };
 })();
